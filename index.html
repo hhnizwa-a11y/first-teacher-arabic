@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>سجل المعلمة الأولى | اللغة العربية | أ. هدى العزرية</title>
+<meta name="description" content="السجل التفاعلي للمعلمة الأولى لمادة اللغة العربية: الخطة، الزيارات الصفية، الإنماء المهني، الكشوف والتقارير.">
+<meta name="theme-color" content="#0A4A42">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230A4A42'/%3E%3Ctext x='32' y='44' text-anchor='middle' font-size='40' font-family='serif' fill='%23F4F7F5'%3Eض%3C/text%3E%3Ccircle cx='47' cy='15' r='5' fill='%23C8402F'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=4">
+</head>
+<body>
+<a class="skip" href="#main">تخطي إلى المحتوى</a>
+
+<aside id="side" aria-label="تبويبات السجل">
+  <a class="brand" href="#/home">
+    <span class="brand-mark" aria-hidden="true">ض</span>
+    <span class="brand-text">
+      <strong id="brand-title">سجل المعلمة الأولى</strong>
+      <span id="brand-sub">اللغة العربية</span>
+    </span>
+  </a>
+  <nav id="nav"></nav>
+  <div class="side-tools">
+    <button type="button" data-act="print-all"><svg class="ic"><use href="#i-print"/></svg>طباعة السجل كاملًا</button>
+    <button type="button" data-act="export"><svg class="ic"><use href="#i-down"/></svg>حفظ نسخة احتياطية</button>
+    <button type="button" data-act="import"><svg class="ic"><use href="#i-up"/></svg>استرجاع نسخة</button>
+    <button type="button" data-act="reset" class="danger"><svg class="ic"><use href="#i-trash"/></svg>حذف كل البيانات</button>
+  </div>
+</aside>
+<div id="scrim" hidden></div>
+
+<header id="top">
+  <button type="button" class="icon-btn only-mobile" data-act="menu" aria-label="فتح التبويبات"><svg class="ic"><use href="#i-menu"/></svg></button>
+  <div class="search">
+    <svg class="ic"><use href="#i-search"/></svg>
+    <input id="q" type="search" placeholder="بحث في السجل: اسم، درس، تبويب…" autocomplete="off" aria-label="بحث في السجل">
+    <div id="results" hidden></div>
+  </div>
+  <span id="saved" aria-live="polite"></span>
+  <button type="button" class="icon-btn" data-act="print" aria-label="طباعة هذا التبويب" title="طباعة هذا التبويب"><svg class="ic"><use href="#i-print"/></svg></button>
+  <button type="button" class="icon-btn" data-act="theme" aria-label="تبديل الوضع الليلي" title="الوضع الليلي"><svg class="ic"><use href="#i-moon"/></svg></button>
+</header>
+
+<main id="main" tabindex="-1"></main>
+
+<div id="print-root" aria-hidden="true"></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="dlg"></dialog>
+<input type="file" id="file" accept="application/json,.json" hidden>
+<datalist id="dl-teachers"></datalist>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4 4 4M4 19h16"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v6m4-6v6"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  </defs>
+</svg>
+<script src="app.js?v=4"></script>
+</body>
+</html>
