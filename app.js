@@ -1,6 +1,8 @@
 'use strict';
 /* سجل المعلمة الأولى — اللغة العربية
-   كل البيانات تُحفظ على جهاز المستخدم فقط (localStorage)، ولا تُرسل إلى أي خادم. */
+   كل البيانات تُحفظ على جهاز المستخدم فقط، ولا تُرسل إلى أي خادم:
+   النصوص في localStorage، والمرفقات (صور، PDF، Word) في IndexedDB.
+   التخزين مربوط بالمتصفح والجهاز: لا يظهر ما كُتب في متصفح آخر أو جهاز آخر أو داخل متصفح واتساب. */
 
 const KEY = 'ftRecord_huda_v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -31,34 +33,199 @@ const TASKS = [
 const DEF = () => ({
   v: 1,
   meta: { name: 'هدى العزرية', subject: 'اللغة العربية', year: '2026 / 2027', school: '', gov: '', fem: true },
-  f: {}, L: {}, tasks: {}, tt: {}, theme: 'light'
+  f: {}, L: {}, tasks: {}, tt: {}, att: {}, lastBackup: '', theme: 'light'
 });
+/* هل يحفظ هذا المتصفح أصلًا؟ (التصفح الخاص في بعض المتصفحات يرفض الكتابة) */
+const STORAGE_OK = (() => { try { localStorage.setItem('__ft_t', '1'); localStorage.removeItem('__ft_t'); return true; } catch (e) { return false; } })();
+/* متصفح داخل تطبيق (إنستغرام، فيسبوك، سناب…): تخزينه منفصل عن Safari وChrome */
+const IN_APP = /FBAN|FBAV|FB_IAB|Instagram|Snapchat|TikTok|musical_ly|Line\/|WhatsApp|Twitter|LinkedInApp|; wv\)/i.test(navigator.userAgent);
 let S = load();
 function load() {
   const d = DEF();
+  let txt = null;
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+    txt = localStorage.getItem(KEY);
+    const raw = JSON.parse(txt || 'null');
     if (raw && typeof raw === 'object') return merge(d, raw);
-  } catch (e) { /* تخزين غير متاح: يعمل الموقع دون حفظ */ }
+  } catch (e) {
+    // نص تالف: يُحفظ جانبًا حتى لا يكتب فوقه أول حفظ جديد
+    try { if (txt) localStorage.setItem(KEY + '_damaged_' + Date.now(), txt); } catch (e2) { /* لا مساحة */ }
+  }
   return d;
 }
 function merge(d, raw) {
   return {
     ...d, ...raw,
     meta: { ...d.meta, ...(raw.meta || {}) },
-    f: raw.f || {}, L: raw.L || {}, tasks: raw.tasks || {}, tt: raw.tt || {}
+    f: raw.f || {}, L: raw.L || {}, tasks: raw.tasks || {}, tt: raw.tt || {}, att: raw.att || {}
   };
 }
-let saveT;
-function save() {
-  clearTimeout(saveT);
-  saveT = setTimeout(() => {
+let saveT = 0;
+const hhmm = t => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+function setSaved(ok, text) {
+  const el = $('#saved');
+  el.className = ok ? 'ok' : 'err';
+  el.title = text;
+  el.innerHTML = `${icon(ok ? 'check' : 'warn')}<span>${text}</span>`;
+}
+function save() { clearTimeout(saveT); saveT = setTimeout(flush, 250); }
+function flush() {
+  clearTimeout(saveT); saveT = 0;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(S));
+    setSaved(true, `حُفظ على هذا الجهاز ${hhmm(new Date())}`);
+    persistOnce();
+  } catch (e) { setSaved(false, 'تعذّر الحفظ: التخزين معطّل في هذا المتصفح أو ممتلئ'); }
+}
+// لا يضيع آخر ما كُتب إذا أُغلقت الصفحة قبل انتهاء مهلة الحفظ
+addEventListener('pagehide', () => { if (saveT) flush(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && saveT) flush(); });
+// طلب «تخزين دائم» حتى لا يمسح المتصفح البيانات عند امتلاء الجهاز أو بعد مدة من عدم الزيارة
+let persistAsked = false;
+function persistOnce() {
+  if (persistAsked || !navigator.storage || !navigator.storage.persist) return;
+  persistAsked = true;
+  navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {});
+}
+
+/* ---------- المرفقات: الملفات في IndexedDB، وبياناتها الوصفية في S.att ---------- */
+const MAX_FILE = 30 * 1024 * 1024;
+const ACCEPT = 'image/*,.pdf,application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const KIND = { img: 'صورة', pdf: 'PDF', doc: 'Word' };
+let dbP = null;
+function db() {
+  return dbP ||= new Promise((res, rej) => {
+    const r = indexedDB.open('ftRecord_huda_files', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('files');
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => { dbP = null; rej(r.error); };
+  });
+}
+async function idb(mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const tx = d.transaction('files', mode), req = fn(tx.objectStore('files'));
+    tx.oncomplete = () => res(req && req.result);
+    tx.onerror = tx.onabort = () => rej(tx.error);
+  });
+}
+const fileGet = id => idb('readonly', s => s.get(id));
+const filePut = (id, rec) => idb('readwrite', s => s.put(rec, id));
+const fileDel = id => idb('readwrite', s => s.delete(id));
+const fileClear = () => idb('readwrite', s => s.clear());
+const atts = id => (S.att[id] ||= []);
+const allAtts = () => Object.entries(S.att).flatMap(([sec, list]) => list.map(a => ({ sec, a })));
+
+function kindOf(f) {
+  const n = (f.name || '').toLowerCase(), t = (f.type || '').toLowerCase();
+  if (t.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/.test(n)) return 'img';
+  if (t === 'application/pdf' || n.endsWith('.pdf')) return 'pdf';
+  if (/\.(docx?|dotx?|rtf|odt)$/.test(n) || t.includes('word') || t === 'application/msword') return 'doc';
+  return null;
+}
+function fmtSize(b) { return b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} ك.ب` : `${(b / 1048576).toFixed(1)} م.ب`; }
+
+/* صور الهاتف كبيرة (3–6 م.ب): تُصغَّر إلى 2000 بكسل حتى يتسع الجهاز والنسخة الاحتياطية */
+async function shrinkImage(file) {
+  if (!/^image\/(jpeg|png|webp)$/i.test(file.type) || file.size < 900e3) return file;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const k = Math.min(1, 2000 / Math.max(img.naturalWidth, img.naturalHeight));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(img, 0, 0, cv.width, cv.height);
+    const blob = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.85));
+    if (!blob || blob.size >= file.size) return file;
+    return { name: file.name.replace(/\.[^.]+$/, '') + '.jpg', type: 'image/jpeg', size: blob.size, blob };
+  } catch (e) { return file; } finally { URL.revokeObjectURL(url); }
+}
+
+async function addFiles(secId, fileList) {
+  const files = [...(fileList || [])];
+  if (!files.length) return;
+  if (!STORAGE_OK) { toast('هذا المتصفح لا يحفظ البيانات، فلن تُحفظ المرفقات'); return; }
+  let added = 0; const skipped = [];
+  toast(files.length > 1 ? `جارٍ إرفاق ${files.length} ملفات…` : 'جارٍ إرفاق الملف…');
+  for (const f of files) {
+    const kind = kindOf(f);
+    if (!kind) { skipped.push(`«${esc(f.name)}» ليس صورة ولا PDF ولا Word`); continue; }
+    if (f.size > MAX_FILE) { skipped.push(`«${esc(f.name)}» أكبر من 30 م.ب`); continue; }
     try {
-      localStorage.setItem(KEY, JSON.stringify(S));
-      const t = new Date();
-      $('#saved').textContent = `حُفظ على هذا الجهاز ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
-    } catch (e) { $('#saved').textContent = 'تعذّر الحفظ: مساحة المتصفح ممتلئة أو التخزين معطّل'; }
-  }, 250);
+      const x = kind === 'img' ? await shrinkImage(f) : f;
+      const blob = x.blob || x, type = x.type || f.type || (kind === 'pdf' ? 'application/pdf' : 'application/octet-stream');
+      const id = uid();
+      await filePut(id, { name: x.name, type, data: await blob.arrayBuffer() });
+      atts(secId).push({ id, name: x.name, type, kind, size: x.size ?? blob.size, at: new Date().toISOString() });
+      added++;
+    } catch (e) { skipped.push(`«${esc(f.name)}» لم يُحفظ (مساحة الجهاز؟)`); }
+  }
+  save(); persistOnce();
+  if (current === secId) refreshAtt(secId);
+  const msg = added ? (added === 1 ? 'أُرفق الملف' : `أُرفقت ${added} ملفات`) : 'لم يُرفق شيء';
+  toast(skipped.length ? `${msg}. ${skipped.join('، ')}` : msg);
+}
+
+/* روابط الملفات المعروضة في التبويب الحالي */
+const urls = new Map();
+function dropUrls() { urls.forEach(u => URL.revokeObjectURL(u)); urls.clear(); }
+async function hydrate() {
+  for (const card of $$('#main [data-aid]')) {
+    const id = card.dataset.aid;
+    let u = urls.get(id);
+    if (!u) {
+      const rec = await fileGet(id).catch(() => null);
+      if (!rec) { card.classList.add('missing'); $('.att-meta small', card).textContent = 'الملف غير موجود على هذا الجهاز'; continue; }
+      u = URL.createObjectURL(new Blob([rec.data], { type: rec.type }));
+      urls.set(id, u);
+    }
+    if (!card.isConnected) continue;
+    $$('a[data-href]', card).forEach(a => { a.href = u; });
+    const img = $('img', card);
+    if (img && !img.src) { img.onerror = () => img.remove(); img.src = u; }
+  }
+}
+function attCard(secId, a) {
+  const when = fmtDate((a.at || '').slice(0, 10));
+  const ph = a.kind === 'img' ? `<img alt="" loading="lazy" decoding="async"><span class="att-ph">${icon('image')}</span>`
+    : `<span class="att-ph">${icon('file')}<b>${a.kind === 'pdf' ? 'PDF' : 'W'}</b></span>`;
+  // Word لا يفتحه المتصفح، فيُنزَّل؛ PDF يفتح في تبويب جديد؛ الصورة تكبر داخل الصفحة
+  const open = a.kind === 'doc' ? `download="${esc(a.name)}"` : a.kind === 'pdf' ? 'target="_blank" rel="noopener"' : `data-attview="${secId}:${a.id}"`;
+  return `<li class="att-card k-${a.kind}" data-aid="${a.id}">
+    <a class="att-open" data-href ${open} aria-label="فتح ${esc(a.name)}">${ph}</a>
+    <div class="att-meta"><b dir="auto" title="${esc(a.name)}">${esc(a.name)}</b><small>${KIND[a.kind]}، ${fmtSize(a.size)}${when ? '، ' + when : ''}</small></div>
+    <div class="att-acts"><a class="del dl" data-href download="${esc(a.name)}" aria-label="تنزيل ${esc(a.name)}" title="تنزيل">${icon('down')}</a><button type="button" class="del" data-attdel="${secId}:${a.id}" aria-label="حذف ${esc(a.name)}" title="حذف">${icon('trash')}</button></div>
+  </li>`;
+}
+function attBlock(s, mode) {
+  const list = S.att[s.id] || [];
+  if (mode === 'print') {
+    return list.length ? `<section class="sheet"><div class="block-head"><h2>المرفقات</h2></div><ol class="att-list">${list.map(a => `<li>${esc(a.name)} <small>(${KIND[a.kind]})</small></li>`).join('')}</ol></section>` : '';
+  }
+  return `<section class="sheet att" data-att="${s.id}">
+    <div class="block-head"><h2>${icon('clip')}المرفقات</h2><span class="count">${list.length ? list.length + ' ملف' : ''}</span><button type="button" class="btn small" data-attadd="${s.id}">${icon('plus')}إرفاق ملف</button></div>
+    ${list.length ? `<ul class="att-grid">${list.map(a => attCard(s.id, a)).join('')}</ul>`
+      : `<div class="empty">أرفق صور الأنشطة والاجتماعات، أو ملفات PDF، أو مستندات Word الخاصة بهذا التبويب.<br><button type="button" class="btn ghost small" data-attadd="${s.id}">${icon('clip')}اختيار ملف أو التقاط صورة</button></div>`}
+    <p class="att-note">تُحفظ المرفقات على هذا الجهاز وحده، وتدخل في «حفظ نسخة احتياطية». الصور الكبيرة تُصغَّر تلقائيًّا، وحد الملف 30 م.ب.</p>
+  </section>`;
+}
+function refreshAtt(secId) {
+  const el = $(`#main [data-att="${secId}"]`);
+  if (!el) return;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = attBlock(secById(secId)).trim();
+  el.replaceWith(tmp.firstElementChild);
+  renderNav(); hydrate();
+}
+function viewImage(secId, id) {
+  const a = atts(secId).find(x => x.id === id), u = urls.get(id);
+  if (!a || !u) return;
+  const d = $('#dlg');
+  d.className = 'viewer';
+  d.innerHTML = `<figure><img src="${u}" alt="${esc(a.name)}"><figcaption dir="auto">${esc(a.name)}</figcaption></figure><div class="row"><a class="btn ghost" href="${u}" download="${esc(a.name)}">${icon('down')}تنزيل</a><button type="button" class="btn">إغلاق</button></div>`;
+  $('.btn:not(.ghost)', d).onclick = () => d.close();
+  d.onclick = e => { if (e.target === d) d.close(); };
+  d.showModal();
 }
 const rows = k => (S.L[k] ||= []);
 
@@ -260,6 +427,7 @@ const secById = id => SECTIONS.find(s => s.id === id) || SECTIONS[0];
 let current = 'home';
 
 function hasData(s) {
+  if (s.id !== 'home' && (S.att[s.id] || []).length) return true;
   if (s.id === 'home') return !!(S.meta.school || S.meta.gov);
   if (s.id === 'tasks') return Object.values(S.tasks).some(Boolean);
   if (s.id === 'timetable') return Object.values(S.tt).some(a => (a || []).some(Boolean));
@@ -387,7 +555,7 @@ const CUSTOM = {
     const groups = [...new Set(SECTIONS.map(s => s.g))];
     const map = `<section class="sheet"><div class="block-head"><h2>خريطة السجل</h2></div>${groups.map(g => `<p class="map-group">${g}</p><div class="map">${SECTIONS.filter(s => s.g === g && s.id !== 'home').map(s => `<a href="#/${s.id}" class="${hasData(s) ? 'done' : ''}"><span class="n">${s.n}</span><span>${s.title}</span></a>`).join('')}</div>`).join('')}</section>`;
 
-    return hero + pulse + `<div class="two">${agenda}${prog}</div>` + cover + map;
+    return hero + keepBlock() + pulse + `<div class="two">${agenda}${prog}</div>` + cover + map;
   },
 
   tasks(mode) {
@@ -456,7 +624,7 @@ const GROUP_BG = { 'الهوية والبيانات': 'identity', 'القسم': 
 function sectionHTML(s, mode) {
   const head = s.id === 'home' ? '' : `<header class="sec-head" data-bg="${GROUP_BG[s.g] || 'identity'}"><h1><span class="num">${s.n}</span>${s.title}</h1><div class="rule"></div>${s.hint && mode !== 'print' ? `<p>${s.hint}</p>` : ''}</header>`;
   const body = s.custom ? CUSTOM[s.custom](mode) : s.blocks.map((b, i) => b.t === 'list' ? listBlock(s, b, i, mode) : fieldsBlock(b, mode)).join('');
-  return head + body;
+  return head + body + (s.id === 'home' ? '' : attBlock(s, mode));
 }
 function render(focusRow) {
   const s = secById(current), i = SECTIONS.indexOf(s);
@@ -465,6 +633,7 @@ function render(focusRow) {
   $$('#main textarea').forEach(grow);
   document.title = `${s.id === 'home' ? 'سجل ' + W().ft : s.title} | ${S.meta.subject} | ${W().mr} ${S.meta.name}`;
   renderNav();
+  hydrate();
   if (focusRow) { const el = $(`[data-row="${focusRow}"] input:not([type=checkbox]), [data-row="${focusRow}"] textarea`); el && el.focus(); }
 }
 function renderNav() {
@@ -492,6 +661,7 @@ function go(id) { location.hash = '#/' + id; }
 function route() {
   const id = location.hash.replace(/^#\/?/, '') || 'home';
   current = secById(id).id;
+  dropUrls();
   render();
   document.body.classList.remove('menu-open'); $('#scrim').hidden = true;
   window.scrollTo(0, 0);
@@ -516,7 +686,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const el = e.target;
-  if (el.id === 'q' || el.id === 'file') return;
+  if (el.id === 'q' || el.id === 'file' || el.id === 'attfile') return;
   if (el.hasAttribute('data-gender')) { S.meta.fem = el.value === '1'; SECTIONS = buildSections(); save(); render(); return; }
   if (el.hasAttribute('data-st')) el.className = 'st st-' + (ST_CLASS[el.value] || '');
   if (el.closest('#main')) { refreshSums(); renderNav(); }
@@ -524,10 +694,25 @@ document.addEventListener('change', e => {
 
 let undo = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-add],[data-del],[data-act],[data-pf],[data-jump],#scrim,[data-undo]');
+  const t = e.target.closest('[data-add],[data-del],[data-act],[data-pf],[data-jump],#scrim,[data-undo],[data-attadd],[data-attdel],[data-attview],[data-copylink]');
   if (!$('.search').contains(e.target)) $('#results').hidden = true;
   if (!t) return;
   if (t.id === 'scrim') { document.body.classList.remove('menu-open'); t.hidden = true; return; }
+  if (t.dataset.attadd) { attTarget = t.dataset.attadd; $('#attfile').click(); return; }
+  if (t.dataset.attview) { e.preventDefault(); viewImage(...t.dataset.attview.split(':')); return; }
+  if (t.dataset.attdel) {
+    const [sec, id] = t.dataset.attdel.split(':'), list = atts(sec), a = list.find(x => x.id === id);
+    if (!a || !await ask('حذف المرفق؟', `يُحذف «${a.name}» من هذا الجهاز، ولا يمكن التراجع إلا من نسخة احتياطية سابقة.`, 'حذف المرفق', true)) return;
+    list.splice(list.indexOf(a), 1); save();
+    await fileDel(id).catch(() => {});
+    const u = urls.get(id); if (u) { URL.revokeObjectURL(u); urls.delete(id); }
+    refreshAtt(sec); toast('حُذف المرفق'); return;
+  }
+  if (t.hasAttribute('data-copylink')) {
+    const link = location.href.split('#')[0];
+    (navigator.clipboard ? navigator.clipboard.writeText(link) : Promise.reject()).then(() => toast('نُسخ الرابط. الصقه في Safari أو Chrome'), () => toast(esc(link)));
+    return;
+  }
   if (t.dataset.add) {
     const key = t.dataset.add, s = secById(current);
     const block = (s.blocks || []).find(b => b.key === key);
@@ -558,7 +743,7 @@ async function act(a) {
   else if (a === 'import') $('#file').click();
   else if (a === 'reset') {
     if (await ask('حذف كل البيانات؟', 'يُمسح كل ما كُتب في السجل من هذا الجهاز، ولا يمكن التراجع. يُستحسن حفظ نسخة احتياطية أولًا.', 'حذف كل البيانات', true)) {
-      const theme = S.theme; S = DEF(); S.theme = theme; SECTIONS = buildSections(); save(); go('home'); render(); toast('حُذفت كل البيانات');
+      const theme = S.theme; S = DEF(); S.theme = theme; SECTIONS = buildSections(); save(); await fileClear().catch(() => {}); dropUrls(); go('home'); render(); toast('حُذفت كل البيانات');
     }
   }
 }
@@ -576,25 +761,94 @@ function printSecs(list) {
 }
 
 /* ---------- النسخ الاحتياطي ---------- */
-function exportData() {
-  const blob = new Blob([JSON.stringify(S, null, 2)], { type: 'application/json' });
+const toDataURL = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(blob); });
+/* النسخة الاحتياطية ملف JSON واحد فيه النصوص والمرفقات معًا، فتنقل السجل كاملًا إلى جهاز آخر */
+async function exportData() {
+  const list = allAtts(), files = {};
+  if (list.length) toast('جارٍ تجهيز النسخة مع المرفقات…');
+  let lost = 0;
+  for (const { a } of list) {
+    const rec = await fileGet(a.id).catch(() => null);
+    if (rec) files[a.id] = { type: rec.type, data: await toDataURL(new Blob([rec.data], { type: rec.type })) };
+    else lost++;
+  }
+  S.lastBackup = new Date().toISOString(); flush();
+  const blob = new Blob([JSON.stringify(list.length ? { ...S, files } : S, null, list.length ? 0 : 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `سجل-${W().ft.replace(/\s/g, '-')}-${today()}.json`;
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  toast('نُزّلت النسخة الاحتياطية');
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  const k = $('#main .keep'); if (k) k.outerHTML = keepBlock();
+  toast(`نُزّلت النسخة الاحتياطية${list.length ? ` (${fmtSize(blob.size)}، فيها ${list.length - lost} مرفقًا)` : ''}. احفظها في مكان آمن خارج هذا المتصفح`);
 }
 $('#file').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;
+  let raw;
   try {
-    const raw = JSON.parse(await f.text());
+    raw = JSON.parse(await f.text());
     if (!raw || typeof raw !== 'object' || !raw.meta || !raw.L) throw 0;
-    if (!await ask('استرجاع هذه النسخة؟', `تحلّ بيانات الملف «${f.name}» محلّ البيانات الحالية على هذا الجهاز.`, 'استرجاع النسخة')) return;
-    S = merge(DEF(), raw); SECTIONS = buildSections(); applyTheme(); save(); render(); toast('استُرجعت النسخة');
-  } catch (err) { toast('الملف ليس نسخة احتياطية من هذا السجل'); }
+  } catch (err) { toast('الملف ليس نسخة احتياطية من هذا السجل'); return; }
+  const n = Object.keys(raw.files || {}).length;
+  if (!await ask('استرجاع هذه النسخة؟', `تحلّ بيانات الملف «${f.name}»${n ? ` ومرفقاته (${n})` : ''} محلّ البيانات والمرفقات الحالية على هذا الجهاز.`, 'استرجاع النسخة')) return;
+  const files = raw.files || {}; delete raw.files;
+  try {
+    if (n) toast('جارٍ استرجاع المرفقات…');
+    await fileClear(); dropUrls();
+    for (const [id, v] of Object.entries(files)) {
+      const b = await (await fetch(v.data)).blob();
+      await filePut(id, { type: v.type, data: await b.arrayBuffer() });
+    }
+  } catch (err) { toast('استُرجعت النصوص، وتعذّر حفظ بعض المرفقات (مساحة الجهاز؟)'); }
+  S = merge(DEF(), raw);
+  // لا تبقى بطاقة لمرفق لم يأتِ ملفه
+  Object.keys(S.att).forEach(k => { S.att[k] = S.att[k].filter(a => files[a.id]); });
+  SECTIONS = buildSections(); applyTheme(); flush(); render(); toast('استُرجعت النسخة');
 });
+
+/* اختيار المرفقات وسحبها وإفلاتها */
+let attTarget = null;
+$('#attfile').accept = ACCEPT;
+$('#attfile').addEventListener('change', e => { const fl = [...e.target.files]; e.target.value = ''; if (attTarget) addFiles(attTarget, fl); });
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+document.addEventListener('dragover', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); // لا يفتح المتصفح الملف بدل الصفحة
+  const z = e.target.closest && e.target.closest('[data-att]');
+  $$('#main [data-att].over').forEach(x => x !== z && x.classList.remove('over'));
+  if (z) z.classList.add('over');
+  e.dataTransfer.dropEffect = z ? 'copy' : 'none';
+});
+document.addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('[data-att]'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
+document.addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  const z = e.target.closest && e.target.closest('[data-att]');
+  $$('#main [data-att].over').forEach(x => x.classList.remove('over'));
+  if (z) addFiles(z.dataset.att, e.dataTransfer.files);
+});
+
+/* ---------- أين تُحفظ البيانات؟ ---------- */
+function keepBlock() {
+  const lb = S.lastBackup ? new Date(S.lastBackup) : null;
+  const days = lb ? Math.floor((Date.now() - lb) / 864e5) : null;
+  const filled = SECTIONS.some(s => s.id !== 'home' && hasData(s));
+  const due = filled && (days === null || days >= 7);
+  const when = lb ? (days === 0 ? `اليوم ${hhmm(lb)}` : days === 1 ? 'أمس' : `قبل ${days} يومًا (${fmtDate(S.lastBackup.slice(0, 10))})`) : 'لم تُحفظ نسخة بعد';
+  return `<section class="sheet keep${due ? ' due' : ''}">
+    <div class="block-head"><h2>${icon('shield')}أين تُحفظ بياناتك؟</h2></div>
+    <p>يُحفظ السجل ومرفقاته في <b>هذا المتصفح على هذا الجهاز فقط</b>، ولا يُرسل إلى أي خادم. لذلك لا تظهر البيانات إذا فُتح الرابط من جهاز آخر، أو من متصفح آخر، أو من داخل واتساب أو إنستغرام، أو في التصفح الخاص. اكتب دائمًا من المتصفح نفسه، واحفظ نسخة احتياطية كل أسبوع.</p>
+    <div class="keep-row"><span>آخر نسخة احتياطية: <b>${when}</b></span><button type="button" class="btn small" data-act="export">${icon('down')}حفظ نسخة احتياطية</button><button type="button" class="btn ghost small" data-act="import">${icon('up')}استرجاع نسخة</button></div>
+  </section>`;
+}
+function showNotices() {
+  const out = [];
+  if (!STORAGE_OK) out.push(`<div class="notice bad">${icon('warn')}<div><b>هذا المتصفح لا يحفظ ما تكتبه.</b> التخزين معطّل أو الصفحة مفتوحة في التصفح الخاص، فيضيع كل شيء عند إغلاقها. افتح الرابط في Safari أو Chrome في نافذة عادية.</div></div>`);
+  if (IN_APP) out.push(`<div class="notice warn">${icon('warn')}<div><b>السجل مفتوح من داخل تطبيق.</b> ما تكتبه هنا يبقى داخل هذا التطبيق، ولن تجده إذا فتحت الرابط من Safari أو Chrome. افتح الرابط في المتصفح واكتب فيه دائمًا.</div><button type="button" class="btn small" data-copylink>نسخ الرابط</button></div>`);
+  $('#notice').innerHTML = out.join('');
+  if (!STORAGE_OK) setSaved(false, 'لا يُحفظ شيء في هذا المتصفح');
+}
 
 /* ---------- إشعار وحوار ---------- */
 let toastT;
@@ -607,6 +861,7 @@ function toast(msg, withUndo) {
 function ask(title, text, ok, danger) {
   return new Promise(res => {
     const d = $('#dlg');
+    d.className = ''; d.onclick = null;
     d.innerHTML = `<h2>${title}</h2><p>${esc(text)}</p><div class="row"><button type="button" class="btn ghost" value="0">إلغاء</button><button type="button" class="btn${danger ? ' red' : ''}" value="1">${ok}</button></div>`;
     const fin = v => { d.close(); res(v); };
     $$('button', d).forEach(b => b.onclick = () => fin(b.value === '1'));
@@ -631,6 +886,7 @@ function search(q) {
       if (hit) out.push({ id: s.id, a: hit[1].slice(0, 80), b: s.title });
     });
   });
+  allAtts().forEach(({ sec, a }) => { if (a.name.toLowerCase().includes(q)) out.push({ id: sec, a: a.name, b: 'مرفق في ' + secById(sec).title }); });
   return out.slice(0, 12);
 }
 $('#q').addEventListener('input', e => {
@@ -643,5 +899,6 @@ $('#q').addEventListener('keydown', e => { if (e.key === 'Escape') { $('#results
 
 /* ---------- البدء ---------- */
 applyTheme();
+showNotices();
 window.addEventListener('hashchange', route);
 route();
