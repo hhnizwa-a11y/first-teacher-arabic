@@ -1,0 +1,21 @@
+/* الصور الحية في رؤوس التبويبات: القلم الكاتب (pen.js) والقهوة (coffee.js) */
+.sec-head.pen-live, .sec-head.fx-live { background: #062E29; }
+.sec-head > .pen-stage, .sec-head > .fx-stage { position: absolute; inset: 0; max-width: none; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.pen-plate, .fx-plate { position: absolute; inset: 0; background: var(--plate) left center / cover no-repeat; }
+.pen-plate { --plate: url(assets/t-profile-nopen.webp); }
+.pen-stage canvas, .fx-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pen-shade, .fx-shade { position: absolute; inset: 0; background: linear-gradient(to left, rgba(5,38,33,.96) 0%, rgba(5,38,33,.88) 38%, rgba(5,38,33,.3) 70%, rgba(5,38,33,0) 100%); }
+.sec-head.pen-hover, .sec-head.fx-hover { cursor: pointer; }
+.sec-head.pen-live { touch-action: pan-y; }
+
+.pen-ctl, .fx-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 10px; }
+.pen-btn, .fx-btn { font: inherit; font-size: 13px; color: #F3EEDD; background: rgba(255,255,255,.08); border: 1px solid rgba(226,195,110,.55); border-radius: 99px; padding: 5px 14px; cursor: pointer; }
+.pen-btn:hover, .fx-btn:hover { background: rgba(226,195,110,.18); }
+.pen-hint, .fx-hint { font-size: 12.5px; color: #A9C4BC; }
+
+@media (max-width: 980px) {
+  .sec-head.pen-live::before, .sec-head.fx-live::before { display: none; }
+  .sec-head > .pen-stage, .sec-head > .fx-stage { inset: 0 0 auto 0; height: 150px; -webkit-mask-image: linear-gradient(#000 52%, transparent); mask-image: linear-gradient(#000 52%, transparent); }
+  .pen-shade, .fx-shade { display: none; }
+}
+@media print { .pen-stage, .fx-stage, .pen-ctl, .fx-ctl { display: none !important; } }
