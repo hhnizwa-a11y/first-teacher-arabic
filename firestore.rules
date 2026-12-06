@@ -1,0 +1,43 @@
+rules_version = '2';
+// سجل المعلمة الأولى: حساب تحرير واحد وحساب اطلاع واحد، وكلاهما مسجّل في config/roles
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function rolesPath() { return /databases/$(database)/documents/config/roles; }
+    function signedIn() { return request.auth != null; }
+    function isEditor() { return signedIn() && exists(rolesPath()) && get(rolesPath()).data.editor == request.auth.uid; }
+    function isViewer() { return signedIn() && exists(rolesPath()) && get(rolesPath()).data.viewer == request.auth.uid; }
+
+    // يُنشأ مرة واحدة عند الإعداد الأول، ولا يُعدَّل بعدها من الصفحة
+    match /config/roles {
+      allow read: if true;
+      allow create: if signedIn()
+        && request.auth.token.email == 'editor@huda-ft.app'
+        && request.resource.data.keys().hasOnly(['editor', 'viewer'])
+        && request.resource.data.editor == request.auth.uid
+        && request.resource.data.viewer is string
+        && request.resource.data.viewer != request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // نص السجل العام: يقرؤه المحرّر والمطّلع، ويكتبه المحرّر وحده
+    match /rec/{id} {
+      allow read: if isEditor() || isViewer();
+      allow write: if isEditor();
+    }
+
+    // القرائية والدعم العلاجي (أسماء الطلبة): للمحرّر وحده
+    match /priv/{id} {
+      allow read, write: if isEditor();
+    }
+
+    // أجزاء المرفقات: المطّلع لا يقرأ مرفقات تبويب الدعم العلاجي
+    match /blobs/{id} {
+      allow read: if isEditor() || (isViewer() && resource.data.sec != 'support');
+      allow write: if isEditor();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

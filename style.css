@@ -570,3 +570,46 @@ body::before {
 
 /* ---------- ضبط الأسطر بالكشيدة (justify.js) ---------- */
 .is-justified { text-align: justify; text-justify: inter-word; }
+
+/* ---------- المزامنة السحابية ---------- */
+body.locked > :not(#gate):not(#dlg):not(#toast) { visibility: hidden; }
+#gate {
+  position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 20px;
+  background: linear-gradient(rgba(5,38,33,.86), rgba(5,38,33,.94)), url(assets/hero.webp) center / cover no-repeat, #062E29;
+}
+#gate[hidden] { display: none; }
+.gate-card {
+  width: min(420px, 100%); background: var(--sheet); color: var(--ink); border-radius: 20px; padding: 30px 28px 26px;
+  box-shadow: 0 30px 60px -20px rgba(0,0,0,.55); text-align: center;
+}
+.gate-card .brand-mark { margin: 0 auto 12px; }
+.gate-card h1 { font-family: var(--display); font-weight: 700; font-size: 30px; margin: 0; color: var(--emerald-d); }
+.gate-sub { margin: 2px 0 20px; color: var(--ink-3); font-size: 14px; }
+.gate-form { display: grid; gap: 8px; text-align: start; }
+.gate-form label { font-weight: 600; font-size: 14px; margin-top: 6px; }
+.gate-form label small { font-weight: 400; color: var(--ink-3); }
+.gate-form input { height: 46px; border: 1px solid var(--line); border-radius: 10px; padding-inline: 14px; font: inherit; background: var(--paper); color: var(--ink); }
+.gate-form input:focus { outline: 2px solid var(--emerald); outline-offset: 1px; }
+.gate-form .btn { height: 46px; justify-content: center; margin-top: 4px; }
+.gate-lead { margin: 0 0 4px; font-size: 14.5px; line-height: 1.8; }
+.gate-err { min-height: 1.4em; margin: 2px 0 0; color: var(--dot); font-size: 14px; font-weight: 600; }
+.gate-hint { margin: 6px 0 0; color: var(--ink-3); font-size: 13px; line-height: 1.8; }
+.gate-wait { color: var(--ink-2); margin: 8px 0; }
+.gate-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+:root[data-theme="dark"] #gate .gate-card { background: #0F2226; }
+
+.cloud-box { margin: 0 12px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #CFE3DD; }
+.cloud-box[hidden] { display: none; }
+.cloud-box .cb-role { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.cloud-box .ic { width: 16px; height: 16px; color: #E2C36E; flex: none; }
+.cloud-box .cb-out { background: none; border: 1px solid rgba(255,255,255,.25); color: #F3EEDD; border-radius: 999px; padding: 3px 12px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.cloud-box .cb-out:hover { background: rgba(255,255,255,.1); }
+#saved[data-cloud="sync"] .ic { color: var(--gold); }
+
+/* اطلاع فقط: الحقول تُقرأ ولا تُعدَّل، وأزرار الإضافة والحذف مخفية */
+body.viewing [data-add], body.viewing [data-del], body.viewing [data-attadd], body.viewing [data-attdel],
+body.viewing .side-tools [data-act="export"], body.viewing .side-tools [data-act="import"], body.viewing .side-tools [data-act="reset"],
+body.viewing .att-note, body.viewing .card-del, body.viewing .g-del { display: none !important; }
+body.viewing #main :is(input, select, textarea):disabled { opacity: 1; color: var(--ink); -webkit-text-fill-color: var(--ink); cursor: default; background: transparent; }
+body.viewing #main select:disabled { appearance: none; -webkit-appearance: none; background-image: none; }
+@media print { #gate, .cloud-box { display: none !important; } }
