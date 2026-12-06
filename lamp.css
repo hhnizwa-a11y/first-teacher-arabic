@@ -1,0 +1,39 @@
+/* القنديل الحي — طبقات الواجهة (lamp.js) */
+.hero.lamp-live { background: #062E29; }
+.hero > .lamp-stage { position: absolute; inset: 0; max-width: none; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.lamp-plate { position: absolute; inset: 0; background: url(assets/hero-lit.webp) left center / cover no-repeat; }
+.lamp-plate.lamp-off { background-image: url(assets/hero-off.webp); opacity: 0; }
+.lamp-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lamp-shade { position: absolute; inset: 0; background: linear-gradient(to left, rgba(5,38,33,.97) 0%, rgba(5,38,33,.9) 36%, rgba(5,38,33,.4) 66%, rgba(5,38,33,0) 100%); }
+.hero.lamp-hover { cursor: pointer; }
+
+/* النص يلتقط دفء القنديل */
+.hero.lamp-live h1, :root[data-theme="dark"] .hero.lamp-live h1 {
+  text-shadow: 0 2px 22px rgba(0,0,0,.45), 0 0 calc(var(--lamp, 1) * 28px) rgba(255,180,90,calc(var(--lamp, 1) * .28));
+}
+.hero.lamp-live .sub { color: color-mix(in srgb, #E8CB7A calc(55% + var(--lamp, 1) * 45%), #8FA9A1); }
+.hero.lamp-out .verse, .hero.lamp-out .who small { opacity: .8; }
+
+/* أدوات القنديل */
+.lamp-ctl { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-top: 14px; }
+.lamp-btn { display: inline-flex; align-items: center; gap: 8px; }
+.lamp-btn svg { width: 18px; height: 18px; fill: #E8CB7A; }
+.lamp-btn[aria-pressed="false"] svg { fill: none; stroke: #BFD6CF; stroke-width: 1.5; }
+.lamp-wick { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: #CFE3DD; }
+.lamp-wick input { width: 120px; accent-color: #E2C36E; }
+.lamp-hint { flex-basis: 100%; margin: 0; font-size: 12.5px; color: #A9C4BC; }
+
+/* رؤوس التبويبات: ضوء دافئ يتبع المؤشر */
+@media (hover: hover) {
+  .sec-head { --mx: 18%; --my: 40%; }
+  .sec-head:hover::after { background-image: radial-gradient(circle at var(--mx) var(--my), rgba(255,196,120,.16), transparent 42%); }
+}
+
+@media (max-width: 980px) {
+  .hero.lamp-live::before { display: none; }
+  .hero > .lamp-stage { inset: 0 0 auto 0; height: 230px; -webkit-mask-image: linear-gradient(#000 52%, transparent); mask-image: linear-gradient(#000 52%, transparent); }
+  .lamp-shade { display: none; }
+}
+@media print {
+  .lamp-stage, .lamp-ctl { display: none !important; }
+}
