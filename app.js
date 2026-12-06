@@ -622,7 +622,7 @@ const CUSTOM = {
 /* ---------- العرض ---------- */
 const GROUP_BG = { 'الهوية والبيانات': 'identity', 'القسم': 'dept', 'التخطيط والإنماء': 'plan', 'الإشراف والمتابعة': 'super', 'الكشوف والتقارير': 'reports', 'خاص باللغة العربية': 'arabic' };
 function sectionHTML(s, mode) {
-  const head = s.id === 'home' ? '' : `<header class="sec-head" data-bg="${GROUP_BG[s.g] || 'identity'}"><h1><span class="num">${s.n}</span>${s.title}</h1><div class="rule"></div>${s.hint && mode !== 'print' ? `<p>${s.hint}</p>` : ''}</header>`;
+  const head = s.id === 'home' ? '' : `<header class="sec-head" data-bg="${GROUP_BG[s.g] || 'identity'}" style="--img:url(assets/t-${s.id}.webp)"><h1><span class="num">${s.n}</span>${s.title}</h1><div class="rule"></div>${s.hint && mode !== 'print' ? `<p>${s.hint}</p>` : ''}</header>`;
   const body = s.custom ? CUSTOM[s.custom](mode) : s.blocks.map((b, i) => b.t === 'list' ? listBlock(s, b, i, mode) : fieldsBlock(b, mode)).join('');
   return head + body + (s.id === 'home' ? '' : attBlock(s, mode));
 }
