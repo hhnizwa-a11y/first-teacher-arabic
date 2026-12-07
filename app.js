@@ -1,8 +1,8 @@
 'use strict';
 /* سجل المعلمة الأولى — اللغة العربية
-   كل البيانات تُحفظ على جهاز المستخدم فقط، ولا تُرسل إلى أي خادم:
-   النصوص في localStorage، والمرفقات (صور، PDF، Word) في IndexedDB.
-   التخزين مربوط بالمتصفح والجهاز: لا يظهر ما كُتب في متصفح آخر أو جهاز آخر أو داخل متصفح واتساب. */
+   نسخة العمل على جهاز المستخدم: النصوص في localStorage، والمرفقات في IndexedDB.
+   وحين يدخل المحرّر بكلمة المرور يرفع cloud.js السجل ومرفقاته إلى السحابة، فتظهر على كل جهاز.
+   دون دخول يبقى التخزين مربوطًا بالمتصفح والجهاز وحده. */
 
 const KEY = 'ftRecord_huda_v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -10,6 +10,13 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const icon = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
+/* العدد والمعدود: واحد، اثنان، ثم الجمع من 3 إلى 10، والمفرد المنصوب من 11 إلى 99، والمفرد بعد المئة */
+const cnt = (n, one, two, few, many, hund = many.replace(/ًا$/, '')) => {
+  if (n === 1) return one;
+  if (n === 2) return two;
+  const r = n % 100;
+  return `${n} ${r >= 3 && r <= 10 ? few : r >= 11 ? many : hund}`;
+};
 const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const SCHOOL_MONTHS = ['أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر', 'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو'];
 const DAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس'];
@@ -96,8 +103,11 @@ function persistOnce() {
 /* ---------- المرفقات: الملفات في IndexedDB، وبياناتها الوصفية في S.att ---------- */
 const MAX_FILE = 30 * 1024 * 1024, MAX_CLOUD = 20 * 1024 * 1024;
 const maxFile = () => (CLOUD() ? MAX_CLOUD : MAX_FILE);
-const ACCEPT = 'image/*,.pdf,application/pdf,.doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-const KIND = { img: 'صورة', pdf: 'PDF', doc: 'Word' };
+const KIND = { img: 'صورة', pdf: 'PDF', doc: 'Word', xls: 'Excel', ppt: 'PowerPoint', aud: 'صوت', vid: 'فيديو', file: 'ملف' };
+const BADGE = { pdf: 'PDF', doc: 'W', xls: 'X', ppt: 'P' };
+const PLAYABLE = ['img', 'vid', 'aud'];
+// ملفات تشغيلية لا مكان لها في سجل مهني
+const BLOCKED = /\.(exe|msi|bat|cmd|com|scr|pif|vbs|vbe|js|jse|wsf|wsh|ps1|jar|apk|dmg|lnk|reg|hta|cpl|dll)$/i;
 let dbP = null;
 function db() {
   return dbP ||= new Promise((res, rej) => {
@@ -119,16 +129,24 @@ const fileGet = id => idb('readonly', s => s.get(id));
 const filePut = (id, rec) => idb('readwrite', s => s.put(rec, id));
 const fileDel = id => idb('readwrite', s => s.delete(id));
 const fileClear = () => idb('readwrite', s => s.clear());
+const fileKeys = () => idb('readonly', s => s.getAllKeys());
 const atts = id => (S.att[id] ||= []);
 const allAtts = () => Object.entries(S.att).flatMap(([sec, list]) => list.map(a => ({ sec, a })));
 
+/* كل ملف يُقبل ويُصنَّف، عدا الملفات التشغيلية */
 function kindOf(f) {
   const n = (f.name || '').toLowerCase(), t = (f.type || '').toLowerCase();
-  if (t.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/.test(n)) return 'img';
+  if (BLOCKED.test(n)) return null;
+  if (t.startsWith('image/') || /\.(jpe?g|png|gif|webp|heic|heif|bmp|svg)$/.test(n)) return 'img';
   if (t === 'application/pdf' || n.endsWith('.pdf')) return 'pdf';
   if (/\.(docx?|dotx?|rtf|odt)$/.test(n) || t.includes('word') || t === 'application/msword') return 'doc';
-  return null;
+  if (/\.(xlsx?|xlsm|csv|ods)$/.test(n) || t.includes('spreadsheet') || t.includes('ms-excel')) return 'xls';
+  if (/\.(pptx?|ppsx?|odp)$/.test(n) || t.includes('presentation') || t.includes('ms-powerpoint')) return 'ppt';
+  if (t.startsWith('audio/') || /\.(mp3|m4a|wav|ogg|oga|aac|opus|amr|wma)$/.test(n)) return 'aud';
+  if (t.startsWith('video/') || /\.(mp4|m4v|mov|webm|3gp|mkv|avi)$/.test(n)) return 'vid';
+  return 'file';
 }
+const extOf = n => { const m = /\.([a-z0-9]{1,4})$/i.exec(n || ''); return m ? m[1].toUpperCase() : ''; };
 function fmtSize(b) { return b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} ك.ب` : `${(b / 1048576).toFixed(1)} م.ب`; }
 
 /* صور الهاتف كبيرة (3–6 م.ب): تُصغَّر إلى 2000 بكسل حتى يتسع الجهاز والنسخة الاحتياطية */
@@ -149,30 +167,70 @@ async function shrinkImage(file) {
 
 async function addFiles(secId, fileList) {
   const files = [...(fileList || [])];
-  if (!files.length) return;
-  if (!STORAGE_OK) { toast('هذا المتصفح لا يحفظ البيانات، فلن تُحفظ المرفقات'); return; }
+  if (!files.length || MODE === 'view') return;
+  if (!STORAGE_OK && MODE !== 'edit') { toast('هذا المتصفح لا يحفظ البيانات، فلن تُحفظ المرفقات', false, true); return; }
   let added = 0; const skipped = [];
-  toast(files.length > 1 ? `جارٍ إرفاق ${files.length} ملفات…` : 'جارٍ إرفاق الملف…');
+  toast(`جارٍ إرفاق ${cnt(files.length, 'الملف', 'الملفين', 'ملفات', 'ملفًا')}…`);
   for (const f of files) {
     const kind = kindOf(f);
-    if (!kind) { skipped.push(`«${esc(f.name)}» ليس صورة ولا PDF ولا Word`); continue; }
+    if (!kind) { skipped.push(`«${esc(f.name)}» ملف تشغيلي لا يُرفق`); continue; }
     if (f.size > maxFile()) { skipped.push(`«${esc(f.name)}» أكبر من ${maxFile() / 1048576} م.ب`); continue; }
     try {
       const x = kind === 'img' ? await shrinkImage(f) : f;
       const blob = x.blob || x, type = x.type || f.type || (kind === 'pdf' ? 'application/pdf' : 'application/octet-stream');
-      const id = uid();
-      await filePut(id, { name: x.name, type, data: await blob.arrayBuffer() });
-      const meta = { id, name: x.name, type, kind, size: x.size ?? blob.size, at: new Date().toISOString() };
+      const id = uid(), data = await blob.arrayBuffer();
+      let onDevice = true;
+      try { await filePut(id, { name: x.name, type, data }); } catch (e) {
+        if (MODE !== 'edit') throw e;   // لا مكان على الجهاز ولا سحابة
+        onDevice = false;               // لم يتسع الجهاز: يُرفع إلى السحابة من الذاكرة مباشرة
+      }
+      const meta = { id, name: x.name, type, kind, size: data.byteLength, at: new Date().toISOString() };
       atts(secId).push(meta);
-      if (window.ftCloud) window.ftCloud.upload(secId, meta);
+      if (window.ftCloud) window.ftCloud.upload(secId, meta, onDevice ? null : data);
       added++;
+      save();
+      if (current === secId) refreshAtt(secId);   // تظهر البطاقة فور إضافتها، وعليها حالة الرفع
     } catch (e) { skipped.push(`«${esc(f.name)}» لم يُحفظ (مساحة الجهاز؟)`); }
   }
-  save(); persistOnce();
-  if (current === secId) refreshAtt(secId);
-  const msg = added ? (added === 1 ? 'أُرفق الملف' : `أُرفقت ${added} ملفات`) : 'لم يُرفق شيء';
-  toast(skipped.length ? `${msg}. ${skipped.join('، ')}` : msg);
+  persistOnce();
+  const tail = MODE === 'edit' ? (added === 1 ? '، وجارٍ رفعه إلى السحابة' : added === 2 ? '، وجارٍ رفعهما إلى السحابة' : '، وجارٍ رفعها إلى السحابة') : '';
+  const msg = added ? `أُرفق ${cnt(added, 'الملف', 'الملفان', 'ملفات', 'ملفًا')}` + tail : 'لم يُرفق شيء';
+  // ما رُفض من الملفات يبقى ظاهرًا حتى يُقرأ، فلا يطرده إشعار اكتمال الرفع
+  toast(skipped.length ? `${msg}. ${skipped.join('، ')}` : msg, false, skipped.length > 0);
 }
+
+/* حالة المرفق في السحابة: محفوظ، يُرفع الآن، ينتظر، تعذّر */
+const UP_ICON = { done: 'cloud', up: 'cloud-up', wait: 'cloud-up', err: 'warn', away: 'warn' };
+function upInfo(a) {
+  if (MODE === 'local' || !window.ftCloud || !window.ftCloud.upState) return null;
+  if (a.up) return { st: 'done', text: 'محفوظ في السحابة' };
+  const u = MODE === 'edit' ? window.ftCloud.upState(a.id) : null;
+  if (!u) return { st: 'away', text: 'لم يكتمل رفعه من الجهاز الذي أُرفق منه' };
+  if (u.st === 'err') return { st: 'err', p: u.p, text: 'تعذّر الرفع' };
+  if (u.st === 'wait') return { st: 'wait', p: u.p, text: 'بانتظار الرفع' };
+  return { st: 'up', p: u.p, text: navigator.onLine ? 'يُرفع إلى السحابة' : 'يُرفع عند عودة الاتصال' };
+}
+/* تحديث البطاقة في مكانها: لا تُعاد رسمًا حتى لا تومض الصورة */
+function paintUp(id) {
+  const card = $(`#main [data-aid="${id}"]`), hit = allAtts().find(x => x.a.id === id);
+  if (!card || !hit) return;
+  const u = upInfo(hit.a), el = $('.att-up', card), was = card.dataset.up;
+  if (!u) { delete card.dataset.up; return; }
+  card.dataset.up = u.st;
+  card.style.setProperty('--up', (u.p ?? 0) + '%');
+  const use = $('.att-badge use', card);
+  if (use) use.setAttribute('href', '#i-' + UP_ICON[u.st]);
+  if (el) { el.dataset.p = u.p ?? 0; if (el.textContent !== u.text) el.textContent = u.text; }
+  // اكتمل الرفع للتوّ: ومضة على البطاقة، وإن رُفع الملف من الذاكرة يُجلب رابطه الآن
+  if (u.st === 'done' && ['up', 'wait', 'err'].includes(was)) {
+    card.classList.add('just-done');
+    card.classList.remove('missing');
+    if (!urls.has(id)) hydrate();
+  }
+}
+document.addEventListener('ft:up', e => paintUp(e.detail.id));
+addEventListener('online', () => $$('#main [data-aid]').forEach(c => paintUp(c.dataset.aid)));
+addEventListener('offline', () => $$('#main [data-aid]').forEach(c => paintUp(c.dataset.aid)));
 
 /* روابط الملفات المعروضة في التبويب الحالي */
 const urls = new Map();
@@ -183,16 +241,18 @@ async function hydrate() {
     let u = urls.get(id);
     if (!u) {
       let rec = await fileGet(id).catch(() => null);
-      const small = $('.att-meta small', card), was = small.textContent;
+      const note = $('.att-up', card), was = note.textContent;
       if (!rec && CLOUD()) {
-        small.textContent = 'جارٍ التنزيل من السحابة…';
+        card.dataset.up = 'down'; note.textContent = 'جارٍ التنزيل من السحابة…';
         rec = await window.ftCloud.fetch(id).catch(() => null);
-        small.textContent = was;
+        note.textContent = was; paintUp(id);
       }
       if (!rec) {
         const meta = allAtts().find(x => x.a.id === id);
+        // ملف يُرفع الآن من الذاكرة ليس مفقودًا: حالته على البطاقة
+        if (meta && window.ftCloud && window.ftCloud.upState && window.ftCloud.upState(id)) continue;
         card.classList.add('missing');
-        small.textContent = CLOUD() && meta && !meta.a.up ? 'لم يكتمل رفعه من الجهاز الذي أُرفق منه' : 'الملف غير موجود على هذا الجهاز';
+        if (!(CLOUD() && meta && !meta.a.up)) { delete card.dataset.up; note.textContent = CLOUD() ? 'تعذّر تنزيله من السحابة الآن' : 'الملف غير موجود على هذا الجهاز'; }
         continue;
       }
       u = URL.createObjectURL(new Blob([rec.data], { type: rec.type }));
@@ -205,27 +265,31 @@ async function hydrate() {
   }
 }
 function attCard(secId, a) {
-  const when = fmtDate((a.at || '').slice(0, 10));
-  const ph = a.kind === 'img' ? `<img alt="" loading="lazy" decoding="async"><span class="att-ph">${icon('image')}</span>`
-    : `<span class="att-ph">${icon('file')}<b>${a.kind === 'pdf' ? 'PDF' : 'W'}</b></span>`;
-  // Word لا يفتحه المتصفح، فيُنزَّل؛ PDF يفتح في تبويب جديد؛ الصورة تكبر داخل الصفحة
-  const open = a.kind === 'doc' ? `download="${esc(a.name)}"` : a.kind === 'pdf' ? 'target="_blank" rel="noopener"' : `data-attview="${secId}:${a.id}"`;
-  return `<li class="att-card k-${a.kind}" data-aid="${a.id}">
-    <a class="att-open" data-href ${open} aria-label="فتح ${esc(a.name)}">${ph}</a>
-    <div class="att-meta"><b dir="auto" title="${esc(a.name)}">${esc(a.name)}</b><small>${KIND[a.kind]}، ${fmtSize(a.size)}${when ? '، ' + when : ''}</small></div>
-    <div class="att-acts"><a class="del dl" data-href download="${esc(a.name)}" aria-label="تنزيل ${esc(a.name)}" title="تنزيل">${icon('down')}</a><button type="button" class="del" data-attdel="${secId}:${a.id}" aria-label="حذف ${esc(a.name)}" title="حذف">${icon('trash')}</button></div>
+  const when = fmtDate((a.at || '').slice(0, 10)), kind = KIND[a.kind] ? a.kind : 'file';
+  const ph = kind === 'img' ? `<img alt="" loading="lazy" decoding="async"><span class="att-ph">${icon('image')}</span>`
+    : kind === 'aud' ? `<span class="att-ph">${icon('audio')}</span>`
+    : kind === 'vid' ? `<span class="att-ph">${icon('video')}</span>`
+    : `<span class="att-ph">${icon('file')}<b>${BADGE[kind] || esc(extOf(a.name)) || '•'}</b></span>`;
+  // الصورة والصوت والفيديو تُعرض داخل الصفحة؛ PDF يفتح في تبويب جديد؛ وما لا يفتحه المتصفح يُنزَّل
+  const open = PLAYABLE.includes(kind) ? `data-attview="${secId}:${a.id}"` : kind === 'pdf' ? 'target="_blank" rel="noopener"' : `download="${esc(a.name)}"`;
+  const u = upInfo(a);
+  return `<li class="att-card k-${kind}" data-aid="${a.id}"${u ? ` data-up="${u.st}" style="--up:${u.p ?? 0}%"` : ''}>
+    <a class="att-open" data-href ${open} aria-label="فتح ${esc(a.name)}">${ph}<i class="att-badge" aria-hidden="true">${icon(u ? UP_ICON[u.st] : 'cloud')}</i></a>
+    <div class="att-meta"><b dir="auto" title="${esc(a.name)}">${esc(a.name)}</b><small>${KIND[kind]}، ${fmtSize(a.size)}${when ? '، ' + when : ''}</small><small class="att-up" data-p="${u ? u.p ?? 0 : 0}">${u ? u.text : ''}</small></div>
+    <div class="att-acts"><button type="button" class="att-retry" data-upretry="${a.id}">${icon('retry')}إعادة المحاولة</button><a class="del dl" data-href download="${esc(a.name)}" aria-label="تنزيل ${esc(a.name)}" title="تنزيل">${icon('down')}</a><button type="button" class="del" data-attdel="${secId}:${a.id}" aria-label="حذف ${esc(a.name)}" title="حذف">${icon('trash')}</button></div>
   </li>`;
 }
 function attBlock(s, mode) {
   const list = S.att[s.id] || [];
   if (mode === 'print') {
-    return list.length ? `<section class="sheet"><div class="block-head"><h2>المرفقات</h2></div><ol class="att-list">${list.map(a => `<li>${esc(a.name)} <small>(${KIND[a.kind]})</small></li>`).join('')}</ol></section>` : '';
+    return list.length ? `<section class="sheet"><div class="block-head"><h2>المرفقات</h2></div><ol class="att-list">${list.map(a => `<li>${esc(a.name)} <small>(${KIND[a.kind] || KIND.file})</small></li>`).join('')}</ol></section>` : '';
   }
+  if (MODE === 'view' && !list.length) return '';   // المطّلع لا يرى دعوة إلى الإرفاق في تبويب لا مرفقات فيه
   return `<section class="sheet att" data-att="${s.id}">
-    <div class="block-head"><h2>${icon('clip')}المرفقات</h2><span class="count">${list.length ? list.length + ' ملف' : ''}</span><button type="button" class="btn small" data-attadd="${s.id}">${icon('plus')}إرفاق ملف</button></div>
+    <div class="block-head"><h2>${icon('clip')}المرفقات</h2><span class="count">${list.length ? cnt(list.length, 'ملف واحد', 'ملفان', 'ملفات', 'ملفًا') : ''}</span><button type="button" class="btn small" data-attadd="${s.id}">${icon('plus')}إرفاق ملف</button></div>
     ${list.length ? `<ul class="att-grid">${list.map(a => attCard(s.id, a)).join('')}</ul>`
-      : `<div class="empty">أرفق صور الأنشطة والاجتماعات، أو ملفات PDF، أو مستندات Word الخاصة بهذا التبويب.<br><button type="button" class="btn ghost small" data-attadd="${s.id}">${icon('clip')}اختيار ملف أو التقاط صورة</button></div>`}
-    <p class="att-note">${CLOUD() ? 'تُرفع المرفقات إلى السحابة وتظهر على كل جهاز يدخل إلى السجل، وتدخل في «حفظ نسخة احتياطية». الصور الكبيرة تُصغَّر تلقائيًّا، وحد الملف 20 م.ب.' : 'تُحفظ المرفقات على هذا الجهاز وحده، وتدخل في «حفظ نسخة احتياطية». الصور الكبيرة تُصغَّر تلقائيًّا، وحد الملف 30 م.ب.'}</p>
+      : `<div class="empty">أرفق صور الأنشطة والاجتماعات، وملفات PDF وWord وExcel وPowerPoint، والتسجيلات الصوتية والمقاطع القصيرة الخاصة بهذا التبويب.<br><button type="button" class="btn ghost small" data-attadd="${s.id}">${icon('clip')}اختيار ملف أو التقاط صورة</button></div>`}
+    <p class="att-note">${CLOUD() ? 'تُرفع المرفقات إلى السحابة وتظهر على كل جهاز يدخل إلى السجل، وعلى كل بطاقة حالتها: أبقِ الصفحة مفتوحة حتى تظهر «محفوظ في السحابة». الصور الكبيرة تُصغَّر تلقائيًّا، وحد الملف 20 م.ب.' : 'تُحفظ المرفقات على هذا الجهاز وحده، وتدخل في «حفظ نسخة احتياطية». الصور الكبيرة تُصغَّر تلقائيًّا، وحد الملف 30 م.ب.'} يمكن سحب الملفات إلى الصفحة وإفلاتها، أو لصق صورة منسوخة.</p>
   </section>`;
 }
 function refreshAtt(secId) {
@@ -233,17 +297,75 @@ function refreshAtt(secId) {
   if (!el) return;
   const tmp = document.createElement('div');
   tmp.innerHTML = attBlock(secById(secId)).trim();
-  el.replaceWith(tmp.firstElementChild);
+  if (tmp.firstElementChild) el.replaceWith(tmp.firstElementChild); else el.remove();
   renderNav(); hydrate();
 }
-function viewImage(secId, id) {
-  const a = atts(secId).find(x => x.id === id), u = urls.get(id);
-  if (!a || !u) return;
+/* ملفات على الجهاز لا يشير إليها السجل (بقيت من سجل كُتب قبل المزامنة): تُضاف مرفقاتٍ إلى تبويب يختاره المستخدم */
+const extFor = t => t === 'application/pdf' ? 'pdf' : /wordprocessingml/.test(t) ? 'docx' : /spreadsheetml/.test(t) ? 'xlsx' : /presentationml/.test(t) ? 'pptx'
+  : /^(image|audio|video)\//.test(t) ? t.split('/')[1].replace('jpeg', 'jpg').replace(/[^a-z0-9]/g, '').slice(0, 4) : '';
+async function adopt(secId, ids) {
+  let n = 0;
+  for (const id of ids) {
+    if (allAtts().some(x => x.a.id === id)) continue;
+    const rec = await fileGet(id).catch(() => null);
+    if (!rec || !rec.data) continue;
+    const type = rec.type || 'application/octet-stream', ext = extFor(type);
+    const name = rec.name || `ملف-${String(id).slice(-4)}${ext ? '.' + ext : ''}`;
+    const t = parseInt(String(id).slice(0, -4), 36);   // المعرّف يبدأ بوقت الإرفاق
+    const at = new Date(t > 1.5e12 && t <= Date.now() ? t : Date.now()).toISOString();
+    const meta = { id, name, type, kind: kindOf({ name, type }) || 'file', size: rec.data.byteLength, at };
+    atts(secId).push(meta);
+    if (window.ftCloud) window.ftCloud.upload(secId, meta, null);
+    n++;
+  }
+  if (n) { save(); if (current === secId) refreshAtt(secId); else renderNav(); }
+  return n;
+}
+/* الحوار المشترك: يُصفَّر قبل كل استعمال حتى لا تبقى معالجات العارض على حوار التأكيد.
+   حدث close يصل متأخرًا، فكل معالج له يتحقق أن الحوار مغلق فعلًا (!d.open) قبل أن يتصرف */
+let dlgAbort = null;   // يُنهي الحوار السابق إن فُتح حوار جديد فوقه
+function dlgReset(cls = '') {
   const d = $('#dlg');
-  d.className = 'viewer';
-  d.innerHTML = `<figure><img src="${u}" alt="${esc(a.name)}"><figcaption dir="auto">${esc(a.name)}</figcaption></figure><div class="row"><a class="btn ghost" href="${u}" download="${esc(a.name)}">${icon('down')}تنزيل</a><button type="button" class="btn">إغلاق</button></div>`;
-  $('.btn:not(.ghost)', d).onclick = () => d.close();
-  d.onclick = e => { if (e.target === d) d.close(); };
+  if (dlgAbort) { const f = dlgAbort; dlgAbort = null; f(); }
+  d.onclick = d.onkeydown = d.onpointerdown = d.onpointerup = d.oncancel = d.onclose = null;
+  if (d.open) d.close();
+  d.className = cls;
+  return d;
+}
+/* معرض المرفقات: الصور والمقاطع والتسجيلات تُعرض داخل الصفحة، ويُتنقَّل بينها بالأسهم أو بالسحب */
+function viewer(secId, id) {
+  const list = atts(secId).filter(x => PLAYABLE.includes(x.kind) && urls.has(x.id));
+  let i = list.findIndex(x => x.id === id);
+  if (i < 0) return;
+  const d = dlgReset('viewer'), many = list.length > 1;
+  const show = () => {
+    const a = list[i], u = urls.get(a.id);
+    const media = a.kind === 'img' ? `<img src="${u}" alt="${esc(a.name)}" draggable="false">`
+      : a.kind === 'vid' ? `<video src="${u}" controls autoplay playsinline></video>`
+      : `<div class="vw-audio">${icon('audio')}<audio src="${u}" controls autoplay></audio></div>`;
+    d.innerHTML = `<figure class="vw-${a.kind}">${media}<figcaption dir="auto">${esc(a.name)}${many ? `<small>${i + 1} من ${list.length}</small>` : ''}</figcaption></figure>
+      ${many ? `<button type="button" class="vw-nav prev" data-vw="-1" aria-label="السابق">${icon('prev')}</button><button type="button" class="vw-nav next" data-vw="1" aria-label="التالي">${icon('next')}</button>` : ''}
+      <div class="row">${a.kind === 'img' ? `<span class="vw-tip">انقر الصورة للتكبير${many ? '، واسحب أو استعمل السهمين للتنقل' : ''}</span>` : ''}<a class="btn ghost" href="${u}" download="${esc(a.name)}">${icon('down')}تنزيل</a><button type="button" class="btn" data-vw="x">إغلاق</button></div>`;
+  };
+  const step = n => { i = (i + n + list.length) % list.length; show(); };
+  let x0 = null, swipedAt = 0;
+  d.onclick = e => {
+    if (performance.now() - swipedAt < 350) return;   // النقرة التي تنهي السحب ليست تكبيرًا
+    const b = e.target.closest('[data-vw]');
+    if (b) { if (b.dataset.vw === 'x') d.close(); else step(+b.dataset.vw); return; }
+    if (e.target === d) { d.close(); return; }
+    if (e.target.tagName === 'IMG') e.target.closest('figure').classList.toggle('zoom');
+  };
+  // في الواجهة العربية «التالي» إلى اليسار
+  d.onkeydown = e => { if (many && e.key === 'ArrowLeft') step(1); else if (many && e.key === 'ArrowRight') step(-1); };
+  d.onpointerdown = e => { x0 = e.target.tagName === 'IMG' && !e.target.closest('.zoom') ? e.clientX : null; };
+  d.onpointerup = e => {
+    if (x0 === null || !many) return;
+    const dx = e.clientX - x0; x0 = null;
+    if (Math.abs(dx) > 60) { swipedAt = performance.now(); step(dx > 0 ? 1 : -1); }
+  };
+  d.onclose = () => { if (!d.open) d.innerHTML = ''; };   // يوقف الصوت والفيديو
+  show();
   d.showModal();
 }
 const rows = k => (S.L[k] ||= []);
@@ -552,10 +674,12 @@ const CUSTOM = {
     push('activities', 'activities', 'نشاط', r => r.name);
     const now = new Date(), y = now.getMonth() === 11 && now.getDate() > 18 ? now.getFullYear() + 1 : now.getFullYear();
     const ald = `${y}-12-18`, left = Math.round((new Date(ald) - new Date(t)) / 864e5);
-    if (left >= 0 && left <= 60) ag.push({ d: ald, sec: 'activities', label: left === 0 ? 'اليوم' : `بعد ${left} يومًا`, name: 'اليوم العالمي للغة العربية' });
+    if (left >= 0 && left <= 60) ag.push({ d: ald, sec: 'activities', label: 'مناسبة لغوية', name: 'اليوم العالمي للغة العربية' });
     ag.sort((a, b) => a.d.localeCompare(b.d));
+    // كم بقي على الموعد: اليوم، غدًا، بعد غد، ثم بالعدد
+    const rel = d => { const n = Math.round((new Date(d) - new Date(t)) / 864e5); return [n === 0 ? 'اليوم' : n === 1 ? 'غدًا' : n === 2 ? 'بعد غد' : n <= 10 ? `بعد ${n} أيام` : `بعد ${n} يومًا`, n]; };
     const agenda = `<section class="sheet"><div class="block-head"><h2>القادم في القسم</h2></div>${ag.length
-      ? `<ul class="agenda">${ag.slice(0, 7).map(a => `<li><a href="#/${a.sec}"><time>${fmtDate(a.d).replace(/ \d{4}$/, '')}</time><span>${esc(a.name || 'بلا عنوان')}<small>${a.label}</small></span></a></li>`).join('')}</ul>`
+      ? `<ul class="agenda">${ag.slice(0, 7).map(a => { const [txt, n] = rel(a.d); return `<li><a href="#/${a.sec}"><time>${fmtDate(a.d).replace(/ \d{4}$/, '')}</time><span>${esc(a.name || 'بلا عنوان')}<small>${a.label}</small></span><em class="rel${n <= 1 ? ' soon' : n <= 7 ? ' near' : ''}">${txt}</em></a></li>`; }).join('')}</ul>`
       : '<p class="hint">لا مواعيد قادمة. تظهر هنا الزيارات والدروس والاجتماعات التي كُتب لها تاريخ.</p>'}</section>`;
 
     const secs = SECTIONS.filter(s => s.id !== 'home');
@@ -581,10 +705,14 @@ const CUSTOM = {
 
   tasks(mode) {
     const all = TASKS.reduce((n, d) => n + d.items.length, 0), done = Object.values(S.tasks).filter(Boolean).length;
-    return `<div data-sum="t"><div class="sum"><span><b>${done}</b>من ${all} مهمة عليها علامة</span></div></div><div class="tasks">${TASKS.map((d, i) => `<section class="sheet"><div class="block-head"><h2>${d.title}</h2></div>${d.items.map((it, j) => {
-      const id = `d${i}t${j}`;
-      return mode === 'print' ? `<div class="task"><span>${S.tasks[id] ? '☑' : '☐'}</span><span>${it}</span></div>` : `<label class="task"><input type="checkbox" data-task="${id}"${S.tasks[id] ? ' checked' : ''}><span>${it}</span></label>`;
-    }).join('')}</section>`).join('')}</div>`;
+    return `<div data-sum="t"><div class="sum"><span><b>${done}</b>من ${all} مهمة عليها علامة</span></div></div><div class="tasks">${TASKS.map((d, i) => {
+      // تقدّم كل مجال على رأسه، ويتحدّث مع كل علامة
+      const n = d.items.filter((_, j) => S.tasks[`d${i}t${j}`]).length;
+      return `<section class="sheet${n === d.items.length ? ' all-done' : ''}" data-dom="${i}"><div class="block-head"><h2>${d.title}</h2><span class="count" data-domc>${n} من ${d.items.length}</span></div>${mode === 'print' ? '' : `<div class="bar dom-bar"><i data-domb style="width:${n / d.items.length * 100}%"></i></div>`}${d.items.map((it, j) => {
+        const id = `d${i}t${j}`;
+        return mode === 'print' ? `<div class="task"><span>${S.tasks[id] ? '☑' : '☐'}</span><span>${it}</span></div>` : `<label class="task"><input type="checkbox" data-task="${id}"${S.tasks[id] ? ' checked' : ''}><span>${it}</span></label>`;
+      }).join('')}</section>`;
+    }).join('')}</div>`;
   },
 
   timetable(mode) {
@@ -657,6 +785,8 @@ function render(focusRow) {
   renderNav();
   hydrate();
   if (focusRow) { const el = $(`[data-row="${focusRow}"] input:not([type=checkbox]), [data-row="${focusRow}"] textarea`); el && el.focus(); }
+  // لملف التفاعل live.js: رُسم التبويب، وهذا الصف جديد
+  document.dispatchEvent(new CustomEvent('ft:render', { detail: { sec: current, row: focusRow || null } }));
 }
 function renderNav() {
   const w = W();
@@ -674,12 +804,19 @@ function refreshSums() {
     const tmp = document.createElement('div'); tmp.innerHTML = CUSTOM[s.custom]();
     const fresh = $('[data-sum]', tmp); if (fresh) el.innerHTML = fresh.innerHTML;
     if (s.custom === 'plan') $$('#main .domain-head').forEach((h, i) => { const f = $$('.domain-head', tmp)[i]; $('.bar', h).innerHTML = $('.bar', f).innerHTML; $('small', h).textContent = $('small', f).textContent; });
+    if (s.custom === 'tasks') $$('#main [data-dom]').forEach((h, i) => {
+      const f = $$('[data-dom]', tmp)[i]; if (!f) return;
+      h.classList.toggle('all-done', f.classList.contains('all-done'));
+      $('[data-domc]', h).textContent = $('[data-domc]', f).textContent;
+      $('[data-domb]', h).style.width = $('[data-domb]', f).style.width;
+    });
     return;
   }
   s.blocks.forEach((b, i) => { if (b.summary) { const el = $(`#main [data-sum="${i}"]`); if (el) el.innerHTML = b.summary(rows(b.key)); } });
 }
 function grow(t) { t.style.height = 'auto'; t.style.height = Math.max(36, t.scrollHeight + 2) + 'px'; }
 function go(id) { location.hash = '#/' + id; }
+let jump = null;   // ما يُبرَز بعد الانتقال من نتيجة بحث: صف أو مرفق
 function route() {
   const id = location.hash.replace(/^#\/?/, '') || 'home';
   current = secById(id).id;
@@ -687,6 +824,8 @@ function route() {
   render();
   document.body.classList.remove('menu-open'); $('#scrim').hidden = true;
   window.scrollTo(0, 0);
+  document.dispatchEvent(new CustomEvent('ft:route', { detail: { sec: current, row: jump && jump.row, att: jump && jump.att } }));
+  jump = null;
 }
 
 /* ---------- الأحداث ---------- */
@@ -717,13 +856,16 @@ document.addEventListener('change', e => {
 
 let undo = null;
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-add],[data-del],[data-act],[data-pf],[data-jump],#scrim,[data-undo],[data-attadd],[data-attdel],[data-attview],[data-copylink]');
+  const t = e.target.closest('[data-add],[data-del],[data-act],[data-pf],[data-jump],#scrim,[data-undo],[data-attadd],[data-attdel],[data-attview],[data-copylink],[data-upretry],[data-orph],[data-aside]');
   if (!$('.search').contains(e.target)) $('#results').hidden = true;
   if (!t) return;
   if (t.id === 'scrim') { document.body.classList.remove('menu-open'); t.hidden = true; return; }
   if (MODE === 'view' && (t.dataset.add || t.dataset.del || t.dataset.attadd || t.dataset.attdel || t.hasAttribute('data-undo'))) return;
   if (t.dataset.attadd) { attTarget = t.dataset.attadd; $('#attfile').click(); return; }
-  if (t.dataset.attview) { e.preventDefault(); viewImage(...t.dataset.attview.split(':')); return; }
+  if (t.dataset.attview) { e.preventDefault(); viewer(...t.dataset.attview.split(':')); return; }
+  if (t.dataset.upretry) { if (window.ftCloud && window.ftCloud.retry) window.ftCloud.retry(t.dataset.upretry); return; }
+  if (t.dataset.orph) { if (window.ftCloud && window.ftCloud.orphans) window.ftCloud.orphans(t.dataset.orph); return; }
+  if (t.dataset.aside) { if (window.ftCloud && window.ftCloud.aside) window.ftCloud.aside(t.dataset.aside); return; }
   if (t.dataset.attdel) {
     const [sec, id] = t.dataset.attdel.split(':'), list = atts(sec), a = list.find(x => x.id === id);
     if (!a || !await ask('حذف المرفق؟', `يُحذف «${a.name}» ${CLOUD() ? 'من السجل على كل الأجهزة' : 'من هذا الجهاز'}، ولا يمكن التراجع إلا من نسخة احتياطية سابقة.`, 'حذف المرفق', true)) return;
@@ -748,16 +890,23 @@ document.addEventListener('click', async e => {
     if (t.dataset.preset) Object.assign(row, JSON.parse(t.dataset.preset));
     rows(key).push(row); save(); render(row.id);
   } else if (t.dataset.del) {
-    const [key, id] = t.dataset.del.split(':'), list = rows(key), i = list.findIndex(r => r.id === id);
+    const [key, id] = t.dataset.del.split(':'), el = t.closest('[data-row]');
+    if (el && window.ftLive) await window.ftLive.out(el);   // ينطوي الصف قبل أن يُحذف
+    // قد يتحدّث السجل والصف ينطوي: يُبحث عنه في القائمة الحالية
+    const list = rows(key), i = list.findIndex(r => r.id === id);
     if (i < 0) return;
     undo = { key, i, row: list.splice(i, 1)[0] }; save(); render();
     toast('حُذف السجل', true);
   } else if (t.hasAttribute('data-undo')) {
-    if (undo) { rows(undo.key).splice(undo.i, 0, undo.row); undo = null; save(); render(); toast('أُعيد السجل'); }
+    if (undo) { rows(undo.key).splice(undo.i, 0, undo.row); undo = null; save(); render(); toastHold = 0; toast('أُعيد السجل'); }
   } else if (t.dataset.pf !== undefined) {
     const [k, v] = t.dataset.pf.split(':'); planFilter[k] = v; render();
   } else if (t.dataset.jump) {
-    $('#results').hidden = true; $('#q').value = ''; go(t.dataset.jump);
+    $('#results').hidden = true; $('#q').value = '';
+    // النتيجة تفتح تبويبها ثم يُبرَز الصف أو المرفق الذي وُجدت فيه
+    jump = { row: t.dataset.jrow || null, att: t.dataset.jatt || null };
+    if (jump.row) planFilter.status = '';
+    if (secById(t.dataset.jump).id === current) route(); else go(t.dataset.jump);
   } else if (t.dataset.act) act(t.dataset.act);
 });
 
@@ -765,6 +914,7 @@ async function act(a) {
   if (MODE === 'view' && ['import', 'reset', 'export'].includes(a)) return;
   if (a === 'menu') { document.body.classList.add('menu-open'); $('#scrim').hidden = false; }
   else if (a === 'theme') { S.theme = S.theme === 'dark' ? 'light' : 'dark'; applyTheme(); save(); }
+  else if (a === 'help') { if (window.ftLive) window.ftLive.help(); }
   else if (a === 'print') printSecs([secById(current)]);
   else if (a === 'print-all') printSecs(SECTIONS);
   else if (a === 'export') exportData();
@@ -798,7 +948,9 @@ async function exportData() {
   if (list.length) toast('جارٍ تجهيز النسخة مع المرفقات…');
   let lost = 0;
   for (const { a } of list) {
-    const rec = await fileGet(a.id).catch(() => null);
+    let rec = await fileGet(a.id).catch(() => null);
+    // مرفق في السحابة لم يُفتح تبويبه على هذا الجهاز بعد: يُنزَّل حتى لا تنقص النسخة
+    if (!rec && CLOUD()) rec = await window.ftCloud.fetch(a.id).catch(() => null);
     if (rec) files[a.id] = { type: rec.type, data: await toDataURL(new Blob([rec.data], { type: rec.type })) };
     else lost++;
   }
@@ -810,7 +962,8 @@ async function exportData() {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   const k = $('#main .keep'); if (k) k.outerHTML = keepBlock();
-  toast(`نُزّلت النسخة الاحتياطية${list.length ? ` (${fmtSize(blob.size)}، فيها ${list.length - lost} مرفقًا)` : ''}. احفظها في مكان آمن خارج هذا المتصفح`);
+  const got = list.length - lost;
+  toast(`نُزّلت النسخة الاحتياطية${list.length ? ` (${fmtSize(blob.size)}، ${got ? `فيها ${cnt(got, 'مرفق واحد', 'مرفقان', 'مرفقات', 'مرفقًا')}` : 'بلا مرفقات'}${lost ? `، وتعذّر جلب ${cnt(lost, 'مرفق واحد', 'مرفقين', 'مرفقات', 'مرفقًا')}` : ''})` : ''}. احفظها في مكان آمن خارج هذا المتصفح`, false, lost > 0);
 }
 $('#file').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
@@ -819,10 +972,11 @@ $('#file').addEventListener('change', async e => {
   try {
     raw = JSON.parse(await f.text());
     if (!raw || typeof raw !== 'object' || !raw.meta || !raw.L) throw 0;
-  } catch (err) { toast('الملف ليس نسخة احتياطية من هذا السجل'); return; }
+  } catch (err) { toast('الملف ليس نسخة احتياطية من هذا السجل', false, true); return; }
   const n = Object.keys(raw.files || {}).length;
-  if (!await ask('استرجاع هذه النسخة؟', `تحلّ بيانات الملف «${f.name}»${n ? ` ومرفقاته (${n})` : ''} محلّ البيانات والمرفقات الحالية على هذا الجهاز.`, 'استرجاع النسخة')) return;
+  if (!await ask('استرجاع هذه النسخة؟', `تحلّ بيانات الملف «${f.name}»${n ? ` ومرفقاته (${n})` : ''} محلّ البيانات والمرفقات الحالية ${CLOUD() ? 'في السجل على كل الأجهزة' : 'على هذا الجهاز'}.`, 'استرجاع النسخة')) return;
   const files = raw.files || {}; delete raw.files;
+  let partial = false;
   try {
     if (n) toast('جارٍ استرجاع المرفقات…');
     await fileClear(); dropUrls();
@@ -830,34 +984,60 @@ $('#file').addEventListener('change', async e => {
       const b = await (await fetch(v.data)).blob();
       await filePut(id, { type: v.type, data: await b.arrayBuffer() });
     }
-  } catch (err) { toast('استُرجعت النصوص، وتعذّر حفظ بعض المرفقات (مساحة الجهاز؟)'); }
+  } catch (err) { partial = true; }
+  // مرفقات السجل الحالي التي ليست في النسخة تُزال أجزاؤها من السحابة، فلا تبقى فيها بلا صاحب
+  if (window.ftCloud) allAtts().forEach(({ a }) => { if (!files[a.id]) window.ftCloud.remove(a); });
   S = merge(DEF(), raw);
   // لا تبقى بطاقة لمرفق لم يأتِ ملفه، والمرفقات المسترجعة تُرفع إلى السحابة من جديد
   Object.keys(S.att).forEach(k => { S.att[k] = S.att[k].filter(a => files[a.id]).map(({ up, ...a }) => a); });
-  SECTIONS = buildSections(); applyTheme(); flush(); render(); toast('استُرجعت النسخة');
+  SECTIONS = buildSections(); applyTheme(); flush(); render();
+  toast(partial ? 'استُرجعت النصوص، وتعذّر حفظ بعض المرفقات (مساحة الجهاز؟)' : 'استُرجعت النسخة', false, partial);
   if (window.ftCloud) window.ftCloud.resume();
 });
 
-/* اختيار المرفقات وسحبها وإفلاتها */
+/* اختيار المرفقات، وسحبها وإفلاتها في أي مكان من الصفحة، ولصق الصور المنسوخة */
 let attTarget = null;
-$('#attfile').accept = ACCEPT;
 $('#attfile').addEventListener('change', e => { const fl = [...e.target.files]; e.target.value = ''; if (attTarget) addFiles(attTarget, fl); });
 const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+const attZone = () => (MODE !== 'view' && $('#main [data-att]')) || null;   // منطقة مرفقات التبويب المفتوح
+let dragT = 0;
+function dragMark(on) {
+  clearTimeout(dragT);
+  const z = attZone(), was = document.body.classList.contains('dragging');
+  if (on) dragT = setTimeout(() => dragMark(false), 1200);   // dragleave لا يصل دائمًا (خروج المؤشر من النافذة)
+  if (on === was) return;
+  document.body.classList.toggle('dragging', on);
+  if (z) z.classList.toggle('over', on);
+  let tip = $('#droptip');
+  if (!on) { if (tip) tip.remove(); return; }
+  if (!tip) { tip = document.createElement('div'); tip.id = 'droptip'; tip.setAttribute('aria-hidden', 'true'); document.body.appendChild(tip); }
+  tip.className = z ? '' : 'no';
+  tip.innerHTML = z ? `${icon('clip')}أفلت الملفات لإرفاقها بتبويب «${esc(secById(current).title)}»` : `${icon('warn')}افتح تبويبًا من القائمة، ثم أفلت الملفات فيه`;
+}
 document.addEventListener('dragover', e => {
   if (!hasFiles(e)) return;
   e.preventDefault(); // لا يفتح المتصفح الملف بدل الصفحة
-  const z = e.target.closest && e.target.closest('[data-att]');
-  $$('#main [data-att].over').forEach(x => x !== z && x.classList.remove('over'));
-  if (z) z.classList.add('over');
-  e.dataTransfer.dropEffect = z ? 'copy' : 'none';
+  e.dataTransfer.dropEffect = attZone() ? 'copy' : 'none';
+  if (MODE !== 'view') dragMark(true);
 });
-document.addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('[data-att]'); if (z && !z.contains(e.relatedTarget)) z.classList.remove('over'); });
 document.addEventListener('drop', e => {
   if (!hasFiles(e)) return;
   e.preventDefault();
-  const z = e.target.closest && e.target.closest('[data-att]');
-  $$('#main [data-att].over').forEach(x => x.classList.remove('over'));
-  if (z) addFiles(z.dataset.att, e.dataTransfer.files);
+  const z = attZone();
+  dragMark(false);
+  if (!z) return;
+  addFiles(z.dataset.att, e.dataTransfer.files);
+  z.scrollIntoView({ behavior: 'smooth', block: 'center' });
+});
+document.addEventListener('paste', e => {
+  const cd = e.clipboardData, z = attZone();
+  // النص المنسوخ من Word يحمل معه صورة له: اللصق النصي لا يُعترض
+  if (!cd || !z || !cd.files.length || [...cd.types].includes('text/plain')) return;
+  e.preventDefault();
+  const stamp = `${today()}-${hhmm(new Date()).replace(':', '')}`;
+  addFiles(z.dataset.att, [...cd.files].map((f, i) => (f.name && !/^image\.\w+$/i.test(f.name) ? f
+    : new File([f], `صورة-ملصقة-${stamp}${i ? '-' + (i + 1) : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type }))));
+  z.scrollIntoView({ behavior: 'smooth', block: 'center' });
 });
 
 /* ---------- أين تُحفظ البيانات؟ ---------- */
@@ -867,12 +1047,21 @@ function keepBlock() {
   const days = lb ? Math.floor((Date.now() - lb) / 864e5) : null;
   const filled = SECTIONS.some(s => s.id !== 'home' && hasData(s));
   const due = filled && (days === null || days >= 7);
-  const when = lb ? (days === 0 ? `اليوم ${hhmm(lb)}` : days === 1 ? 'أمس' : `قبل ${days} يومًا (${fmtDate(S.lastBackup.slice(0, 10))})`) : 'لم تُحفظ نسخة بعد';
+  const when = lb ? (days === 0 ? `اليوم ${hhmm(lb)}` : days === 1 ? 'أمس' : `قبل ${cnt(days, 'يوم', 'يومين', 'أيام', 'يومًا')} (${fmtDate(S.lastBackup.slice(0, 10))})`) : 'لم تُحفظ نسخة بعد';
+  // ما في السحابة فعلًا: المرفقات التي اكتمل رفعها، وحجمها من حصة المشروع المجانية (1 ج.ب)
+  const all = allAtts(), up = all.filter(x => x.a.up), used = up.reduce((n, x) => n + (x.a.size || 0), 0), wait = all.length - up.length;
+  const use = MODE === 'edit' ? `<div class="cloud-use"><span>${icon('cloud')}${up.length ? `في السحابة <b>${cnt(up.length, 'مرفق واحد', 'مرفقان', 'مرفقات', 'مرفقًا')}</b>، ${up.length === 1 ? 'حجمه' : up.length === 2 ? 'حجمهما' : 'حجمها'} <b>${fmtSize(used)}</b> من 1 ج.ب` : 'لا مرفقات في السحابة بعد'}${wait ? `، و${cnt(wait, 'مرفق واحد لم يكتمل رفعه', 'مرفقان لم يكتمل رفعهما', 'مرفقات لم يكتمل رفعها', 'مرفقًا لم يكتمل رفعها')}` : ''}</span><div class="bar"><i style="width:${Math.min(100, used / 1073741824 * 100).toFixed(1)}%"></i></div></div>` : '';
+  // نصوص السجل وثيقة واحدة في السحابة، وحدّها 1 م.ب: تنبيه قبل بلوغه
+  const txt = MODE === 'edit' ? new Blob([JSON.stringify(S)]).size : 0;
+  const big = txt > 700e3 ? `<div class="keep-warn">${icon('warn')}<span>نصوص السجل بلغت ${fmtSize(txt)} من حدّ السحابة (1 م.ب). اختصر النصوص الطويلة أو انقل القديم منها إلى ملف مرفق قبل أن يتوقف الرفع.</span></div>` : '';
+  const as = MODE === 'edit' && window.ftCloud && window.ftCloud.asideInfo ? window.ftCloud.asideInfo() : null;
+  const aside = as ? `<div class="keep-aside">${icon('warn')}<span>على هذا الجهاز نسخة مما كُتب فيه قبل المزامنة (فيها ${as.rows} من سجلات الجداول و${as.atts} من المرفقات) لم تُدمج في السجل بعد.</span><button type="button" class="btn small" data-aside="merge">دمجها مع السجل</button><button type="button" class="btn ghost small" data-aside="drop">حذفها</button></div>` : '';
   return `<section class="sheet keep${due ? ' due' : ''}">
     <div class="block-head"><h2>${icon('shield')}أين تُحفظ بياناتك؟</h2></div>
     <p>${MODE === 'edit'
       ? 'يُحفظ السجل ومرفقاته <b>في السحابة</b>، ويظهر على أي جهاز تدخل منه بكلمة مرور التحرير، مع نسخة على هذا الجهاز للعمل دون اتصال. ما يُكتب دون اتصال يُرفع حين يعود الاتصال. النسخة الاحتياطية الدورية تبقى احتياطًا إضافيًّا.'
       : 'يُحفظ السجل ومرفقاته في <b>هذا المتصفح على هذا الجهاز فقط</b>، ولا يُرسل إلى أي خادم. لذلك لا تظهر البيانات إذا فُتح الرابط من جهاز آخر، أو من متصفح آخر، أو من داخل واتساب أو إنستغرام، أو في التصفح الخاص. اكتب دائمًا من المتصفح نفسه، واحفظ نسخة احتياطية كل أسبوع.'}</p>
+    ${aside}${big}${use}
     <div class="keep-row"><span>آخر نسخة احتياطية: <b>${when}</b></span><button type="button" class="btn small" data-act="export">${icon('down')}حفظ نسخة احتياطية</button><button type="button" class="btn ghost small" data-act="import">${icon('up')}استرجاع نسخة</button></div>
   </section>`;
 }
@@ -885,21 +1074,50 @@ function showNotices() {
 }
 
 /* ---------- إشعار وحوار ---------- */
-let toastT;
-function toast(msg, withUndo) {
-  const el = $('#toast');
+/* مدة الإشعار بطول نصّه. hold: إشعار مهم (ملف رُفض، دمج تمّ) أو معه زر «تراجع»، فلا يطرده إشعار عابر قبل أن يُقرأ:
+   العابر ينتظر دوره، وإن تتابع أكثر من عابر بقي آخرها */
+let toastT, toastNext, toastHold = 0;
+function toast(msg, withUndo, hold) {
+  const el = $('#toast'), now = Date.now();
+  clearTimeout(toastNext);
+  if (!withUndo && !hold && now < toastHold) { toastNext = setTimeout(() => toast(msg), toastHold - now + 40); return; }
   el.innerHTML = `<span>${msg}</span>${withUndo ? '<button type="button" data-undo>تراجع</button>' : ''}`;
   el.hidden = false; clearTimeout(toastT);
-  toastT = setTimeout(() => { el.hidden = true; }, withUndo ? 7000 : 3000);
+  const ms = withUndo ? 7000 : Math.min(9000, Math.max(3000, 1200 + el.textContent.length * 60));
+  toastHold = withUndo ? now + ms : hold ? now + Math.min(ms, 5000) : 0;
+  toastT = setTimeout(() => { el.hidden = true; }, ms);
 }
-function ask(title, text, ok, danger) {
+/* o.no: نص الزر الثاني بدل «إلغاء». o.sticky: لا يُغلق الحوار إلا باختيار صريح من الزرّين */
+function ask(title, text, ok, danger, o = {}) {
   return new Promise(res => {
-    const d = $('#dlg');
-    d.className = ''; d.onclick = null;
-    d.innerHTML = `<h2>${title}</h2><p>${esc(text)}</p><div class="row"><button type="button" class="btn ghost" value="0">إلغاء</button><button type="button" class="btn${danger ? ' red' : ''}" value="1">${ok}</button></div>`;
-    const fin = v => { d.close(); res(v); };
+    const d = dlgReset();
+    let done = false;
+    d.innerHTML = `<h2>${title}</h2><p>${esc(text)}</p><div class="row"><button type="button" class="btn ghost" value="0">${o.no || 'إلغاء'}</button><button type="button" class="btn${danger ? ' red' : ''}" value="1">${ok}</button></div>`;
+    const fin = v => { if (done) return; done = true; dlgAbort = null; d.close(); res(v); };
     $$('button', d).forEach(b => b.onclick = () => fin(b.value === '1'));
-    d.oncancel = () => res(false);
+    d.oncancel = e => { if (o.sticky) e.preventDefault(); };
+    d.onclose = () => { if (d.open || done) return; if (o.sticky) d.showModal(); else { done = true; dlgAbort = null; res(false); } };
+    dlgAbort = () => { if (!done) { done = true; res(false); } };
+    d.showModal();
+  });
+}
+/* حوار معلومات بزر واحد (نافذة المساعدة): html يكتبه الكود لا المستخدم */
+function info(title, html, ok = 'حسنًا') {
+  const d = dlgReset('info');
+  d.innerHTML = `<h2>${title}</h2><div class="info-body">${html}</div><div class="row"><button type="button" class="btn">${ok}</button></div>`;
+  d.onclick = e => { if (e.target === d || e.target.closest('.row .btn')) d.close(); };
+  d.showModal();
+}
+/* حوار اختيار من قائمة: يعيد القيمة المختارة، أو null عند الإلغاء */
+function pick(title, text, opts, ok, sel) {
+  return new Promise(res => {
+    const d = dlgReset();
+    let done = false;
+    d.innerHTML = `<h2>${title}</h2><p>${esc(text)}</p><select class="dlg-sel" aria-label="${esc(title)}">${opts.map(o => `<option value="${esc(o.v)}"${o.v === sel ? ' selected' : ''}>${esc(o.t)}</option>`).join('')}</select><div class="row"><button type="button" class="btn ghost" value="0">إلغاء</button><button type="button" class="btn" value="1">${ok}</button></div>`;
+    const fin = v => { if (done) return; done = true; dlgAbort = null; d.close(); res(v); };
+    $$('button', d).forEach(b => b.onclick = () => fin(b.value === '1' ? $('select', d).value : null));
+    d.onclose = () => { if (d.open || done) return; done = true; dlgAbort = null; res(null); };
+    dlgAbort = () => { if (!done) { done = true; res(null); } };
     d.showModal();
   });
 }
@@ -917,16 +1135,16 @@ function search(q) {
     const s = listSec[key]; if (!s) return;
     list.forEach(r => {
       const hit = Object.entries(r).find(([k, v]) => k !== 'id' && typeof v === 'string' && v.toLowerCase().includes(q));
-      if (hit) out.push({ id: s.id, a: hit[1].slice(0, 80), b: s.title });
+      if (hit) out.push({ id: s.id, a: hit[1].slice(0, 80), b: s.title, row: r.id });
     });
   });
-  allAtts().forEach(({ sec, a }) => { if (a.name.toLowerCase().includes(q)) out.push({ id: sec, a: a.name, b: 'مرفق في ' + secById(sec).title }); });
+  allAtts().forEach(({ sec, a }) => { if (a.name.toLowerCase().includes(q) && SECTIONS.some(s => s.id === sec)) out.push({ id: sec, a: a.name, b: 'مرفق في ' + secById(sec).title, att: a.id }); });
   return out.slice(0, 12);
 }
 $('#q').addEventListener('input', e => {
   const box = $('#results'), q = e.target.value, r = search(q);
   if (q.trim().length < 2) { box.hidden = true; return; }
-  box.innerHTML = r.length ? r.map(x => `<button type="button" data-jump="${x.id}">${esc(x.a)}<small>${esc(x.b)}</small></button>`).join('') : '<div class="none">لا نتائج. يبحث الحقل في عناوين التبويبات وكل ما كُتب في الجداول.</div>';
+  box.innerHTML = r.length ? r.map(x => `<button type="button" data-jump="${x.id}"${x.row ? ` data-jrow="${esc(x.row)}"` : ''}${x.att ? ` data-jatt="${esc(x.att)}"` : ''}>${esc(x.a)}<small>${esc(x.b)}</small></button>`).join('') : '<div class="none">لا نتائج. يبحث الحقل في عناوين التبويبات وكل ما كُتب في الجداول وأسماء المرفقات.</div>';
   box.hidden = false;
 });
 $('#q').addEventListener('keydown', e => { if (e.key === 'Escape') { $('#results').hidden = true; e.target.blur(); } });
@@ -938,8 +1156,9 @@ window.ftApp = {
   setMode(m) { MODE = m; document.body.classList.toggle('viewing', m === 'view'); SECTIONS = buildSections(); },
   rebuild() { SECTIONS = buildSections(); },
   hasAny: () => SECTIONS.some(s => hasData(s)),
-  DEF, merge, KEY, render, route, applyTheme, showNotices, setSaved, toast, ask, flush, hhmm, esc, icon,
-  fileGet, filePut, fileDel, allAtts
+  DEF, merge, KEY, render, route, go, applyTheme, showNotices, setSaved, toast, ask, pick, info, flush, hhmm, today, esc, icon, cnt,
+  fileGet, filePut, fileDel, fileKeys, allAtts, kindOf, fmtSize, adopt, refreshAtt,
+  secs: () => SECTIONS, get current() { return current; }
 };
 
 /* ---------- البدء ---------- */
